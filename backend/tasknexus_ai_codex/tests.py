@@ -61,6 +61,15 @@ class MetadataTests(unittest.TestCase):
         self.assertTrue(metadata["supports_native_session"])
         self.assertTrue(metadata["supports_model_override"])
         self.assertEqual(metadata["secret_env_keys"], ["OPENAI_API_KEY", "CODEX_API_KEY"])
+        credential_types = {field["key"]: field["type"] for field in metadata["credential_fields"]}
+        self.assertEqual(
+            credential_types,
+            {
+                "OPENAI_API_KEY": "secret",
+                "CODEX_API_KEY": "secret",
+                "OPENAI_BASE_URL": "url",
+            },
+        )
         fields = {field["key"]: field for field in metadata["option_fields"]}
         self.assertEqual(fields["sandbox"]["type"], "select")
         self.assertEqual(fields["sandbox"]["default"], "workspace-write")
@@ -271,6 +280,27 @@ class FinalizeTests(unittest.TestCase):
         provider = CodexProvider()
         events = provider.finalize(9, "", provider.create_parse_state())
         self.assertIn("9", events[0]["message"])
+
+
+    def test_dynamic_mcp_uses_env_var_without_leaking_token_in_argv(self):
+        provider = CodexProvider()
+        self.assertTrue(provider.get_metadata()["supports_dynamic_mcp"])
+        command = provider.build_command(
+            {
+                "prompt": "hi",
+                "mcp_servers": [
+                    {
+                        "name": "gat",
+                        "transport": "http",
+                        "url": "http://backend:8000/api/plugins/autotest/devices/3/mcp/",
+                        "headers": {"Authorization": "Bearer secret-lease"},
+                    }
+                ],
+            }
+        )
+        self.assertNotIn("secret-lease", " ".join(command["argv"]))
+        self.assertEqual(command["env"]["TN_MCP_TOKEN_0"], "secret-lease")
+        self.assertIn('mcp_servers.gat.bearer_token_env_var="TN_MCP_TOKEN_0"', command["argv"])
 
 
 if __name__ == "__main__":

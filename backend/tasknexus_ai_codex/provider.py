@@ -39,7 +39,31 @@ _METADATA: dict[str, Any] = {
     "default_executable": DEFAULT_EXECUTABLE,
     "supports_native_session": True,
     "supports_model_override": True,
+    "supports_dynamic_mcp": True,
     "suggested_models": ["gpt-6.2-sol", "gpt-6.2-astra"],
+    "credential_fields": [
+        {
+            "key": "OPENAI_API_KEY",
+            "label": "OpenAI API Key",
+            "type": "secret",
+            "placeholder": "sk-...",
+            "description": "留空则使用 Runner HOME 中的 CLI 登录态。",
+        },
+        {
+            "key": "CODEX_API_KEY",
+            "label": "Codex API Key",
+            "type": "secret",
+            "placeholder": "sk-...",
+            "description": "仅在需要单独覆盖 Codex 密钥时填写。",
+        },
+        {
+            "key": "OPENAI_BASE_URL",
+            "label": "API Base URL",
+            "type": "url",
+            "placeholder": "https://api.openai.com/v1",
+            "description": "自定义中转或兼容网关地址；留空使用官方默认地址。",
+        },
+    ],
     "secret_env_keys": ["OPENAI_API_KEY", "CODEX_API_KEY"],
     "option_fields": [
         {
@@ -154,11 +178,37 @@ class CodexProvider:
             argv.append(BYPASS_FLAG)
         else:
             argv += ["-s", sandbox]
+        extra_env: dict[str, str] = {}
+        mcp_servers = request.get("mcp_servers") or []
+        for server_index, server in enumerate(mcp_servers):
+            name = str(server["name"])
+            url = str(server["url"])
+            argv += ["-c", f"mcp_servers.{name}.url={json.dumps(url, ensure_ascii=False)}"]
+            headers = server.get("headers") or {}
+            header_index = 0
+            for header_name, header_value in headers.items():
+                key_text = str(header_name)
+                val_text = str(header_value)
+                if key_text.lower() == "authorization" and val_text.lower().startswith("bearer "):
+                    env_name = f"TN_MCP_TOKEN_{server_index}"
+                    extra_env[env_name] = val_text[7:].strip()
+                    argv += ["-c", f"mcp_servers.{name}.bearer_token_env_var={json.dumps(env_name)}"]
+                else:
+                    env_name = f"TN_MCP_HDR_{server_index}_{header_index}"
+                    header_index += 1
+                    extra_env[env_name] = val_text
+                    argv += [
+                        "-c",
+                        f"mcp_servers.{name}.env_http_headers.{json.dumps(key_text)}={json.dumps(env_name)}",
+                    ]
         argv += extra_args
         if session_id:
             argv += ["resume", session_id]
         argv.append("-")
-        return {"argv": argv, "stdin": prompt}
+        result: dict[str, Any] = {"argv": argv, "stdin": prompt}
+        if extra_env:
+            result["env"] = extra_env
+        return result
 
     # ------------------------------------------------------------------ parse
 
