@@ -1,0 +1,1 @@
+# 本插件只使用 Python 标准库和宿主提供的 plugin_system.base，没有额外依赖。

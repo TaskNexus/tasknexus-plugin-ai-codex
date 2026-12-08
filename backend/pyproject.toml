@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tasknexus-plugin-ai-codex"
+version = "1.0.0"
+description = "TaskNexus AI vendor plugin: OpenAI Codex CLI provider"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["tasknexus_ai_codex*"]
+
+[tool.setuptools.package-data]
+tasknexus_ai_codex = ["fixtures/*"]

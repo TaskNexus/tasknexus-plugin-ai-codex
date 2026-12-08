@@ -1,0 +1,17 @@
+{
+  "id": "ai_codex",
+  "name": "AI Agent：Codex CLI",
+  "version": "1.0.0",
+  "description": "为 AI 底座插件提供 OpenAI Codex CLI 适配：命令构造、JSONL 事件解析与原生续聊（服务 ai.provider.codex）。",
+  "author": "TaskNexus",
+  "homepage": "https://github.com/TaskNexus/tasknexus-plugin-ai-codex",
+  "icon": "icon-[ri--openai-line]",
+  "min_platform_version": "1.0.0",
+  "sdk_version": "^2.7.0",
+  "backend": {
+    "entry": "tasknexus_ai_codex.plugin:AiCodexPlugin",
+    "app_label": "",
+    "python_path": "backend",
+    "requirements": "backend/requirements.txt"
+  }
+}
