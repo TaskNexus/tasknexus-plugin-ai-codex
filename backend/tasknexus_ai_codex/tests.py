@@ -303,5 +303,48 @@ class FinalizeTests(unittest.TestCase):
         self.assertIn('mcp_servers.gat.bearer_token_env_var="TN_MCP_TOKEN_0"', command["argv"])
 
 
+class ListModelsTests(unittest.TestCase):
+    def test_list_models_queries_openai_compatible_endpoint(self):
+        from unittest.mock import patch
+
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return json.dumps({
+                    "data": [
+                        {"id": "gpt-5.3-codex"},
+                        {"id": "gpt-5.2-codex"},
+                        {"id": "gpt-5.3-codex"},
+                    ]
+                }).encode("utf-8")
+
+        captured = {}
+
+        def fake_urlopen(request, timeout=None):
+            captured["url"] = request.full_url
+            captured["headers"] = dict(request.header_items())
+            return FakeResponse()
+
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            models = CodexProvider().list_models({
+                "env": {
+                    "CODEX_API_KEY": "sk-codex",
+                    "OPENAI_BASE_URL": "https://openai-proxy.example.com",
+                },
+            })
+        self.assertEqual(models, ["gpt-5.3-codex", "gpt-5.2-codex"])
+        self.assertEqual(captured["url"], "https://openai-proxy.example.com/v1/models")
+        self.assertEqual(captured["headers"]["Authorization"], "Bearer sk-codex")
+
+    def test_list_models_raises_without_api_key(self):
+        with self.assertRaises(ValueError):
+            CodexProvider().list_models({"env": {}})
+
+
 if __name__ == "__main__":
     unittest.main()

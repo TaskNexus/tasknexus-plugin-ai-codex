@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tasknexus-plugin-ai-codex"
-version = "1.0.0"
+version = "1.1.0"
 description = "TaskNexus AI vendor plugin: OpenAI Codex CLI provider"
 requires-python = ">=3.11"
 dependencies = []
