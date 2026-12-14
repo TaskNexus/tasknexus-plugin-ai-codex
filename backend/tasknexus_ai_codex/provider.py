@@ -18,9 +18,14 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import urllib.error
 import urllib.request
 from typing import Any
+
+_ANSI_PATTERN = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
+_HTTPS_URL_PATTERN = re.compile(r"https://[^\s<>\"'`\x00-\x1f]+")
+_DEVICE_CODE_PATTERN = re.compile(r"\b([A-Z0-9]{4,5}-[A-Z0-9]{4,5})\b")
 
 PROVIDER_KEY = "codex"
 SERVICE_NAME = f"ai.provider.{PROVIDER_KEY}"
@@ -71,6 +76,20 @@ _METADATA: dict[str, Any] = {
         },
     ],
     "secret_env_keys": ["OPENAI_API_KEY", "CODEX_API_KEY"],
+    "auth": {
+        "modes": ["api_key", "browser_oauth"],
+        "default_mode": "api_key",
+        "browser_login": {
+            "supported": True,
+            "flow": "device_code",
+            "label": "ChatGPT 账号设备码登录",
+            "description": "在 Runner 容器中运行 codex login --device-auth，打开设备授权链接并输入一次性验证码后自动完成登录。",
+            "input_placeholder": "",
+            "supports_status": True,
+            "supports_logout": True,
+            "options": [],
+        },
+    },
     "option_fields": [
         {
             "key": "sandbox",
@@ -176,6 +195,57 @@ class CodexProvider:
 
     def build_version_command(self, executable: str) -> list[str]:
         return [str(executable or DEFAULT_EXECUTABLE), "--version"]
+
+    def build_auth_login_command(self, executable: str, login_options: dict | None = None) -> dict:
+        return {
+            "argv": [str(executable or DEFAULT_EXECUTABLE), "login", "--device-auth"],
+            "use_pty": True,
+            "flow": "device_code",
+        }
+
+    def parse_auth_output(self, output: str) -> dict:
+        cleaned = _ANSI_PATTERN.sub("", str(output or ""))
+        auth_url = ""
+        for match in _HTTPS_URL_PATTERN.finditer(cleaned):
+            candidate = match.group(0).rstrip(".,;:!?)]}'\"")
+            if "openai.com" in candidate or not auth_url:
+                auth_url = candidate
+                if "openai.com" in candidate:
+                    break
+        code_match = _DEVICE_CODE_PATTERN.search(cleaned)
+        return {
+            "auth_url": auth_url,
+            "user_code": code_match.group(1) if code_match else "",
+            "needs_input": False,
+            "input_prompt": "",
+            "hint": "打开上方链接并输入一次性设备码确认授权，完成后本页面会自动更新状态。",
+        }
+
+    def build_auth_status_command(self, executable: str) -> list[str]:
+        return [str(executable or DEFAULT_EXECUTABLE), "login", "status"]
+
+    def parse_auth_status(self, return_code: int, stdout: str, stderr: str) -> dict:
+        combined = _ANSI_PATTERN.sub("", f"{stdout or ''}\n{stderr or ''}").strip()
+        lowered = combined.lower()
+        if return_code == 0 and ("logged in" in lowered or combined):
+            auth_method = "api_key" if "api key" in lowered else "browser_oauth"
+            return {
+                "logged_in": True,
+                "auth_method": auth_method,
+                "account": "",
+                "detail": combined[:300],
+                "error": "",
+            }
+        return {
+            "logged_in": False,
+            "auth_method": "none",
+            "account": "",
+            "detail": combined[:300],
+            "error": "",
+        }
+
+    def build_auth_logout_command(self, executable: str) -> list[str]:
+        return [str(executable or DEFAULT_EXECUTABLE), "logout"]
 
     def list_models(self, request: dict) -> list[str]:
         env = request.get("env") if isinstance(request.get("env"), dict) else {}

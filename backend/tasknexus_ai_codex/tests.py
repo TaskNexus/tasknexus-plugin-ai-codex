@@ -355,5 +355,24 @@ class ListModelsTests(unittest.TestCase):
             CodexProvider().list_models({"env": {}})
 
 
+class AuthTests(unittest.TestCase):
+    def test_auth_commands_and_parsers(self):
+        provider = CodexProvider()
+        self.assertEqual(
+            provider.build_auth_login_command("codex"),
+            {"argv": ["codex", "login", "--device-auth"], "use_pty": True, "flow": "device_code"},
+        )
+        self.assertEqual(provider.build_auth_status_command("codex"), ["codex", "login", "status"])
+        self.assertEqual(provider.build_auth_logout_command("codex"), ["codex", "logout"])
+        parsed = provider.parse_auth_output(
+            "1. Open this link:\n   https://auth.openai.com/codex/device\n2. Enter this code\n   0ZYU-FP2K7\n"
+        )
+        self.assertEqual(parsed["auth_url"], "https://auth.openai.com/codex/device")
+        self.assertEqual(parsed["user_code"], "0ZYU-FP2K7")
+        status = provider.parse_auth_status(0, "", "Logged in using ChatGPT")
+        self.assertTrue(status["logged_in"])
+        self.assertEqual(status["auth_method"], "browser_oauth")
+
+
 if __name__ == "__main__":
     unittest.main()
