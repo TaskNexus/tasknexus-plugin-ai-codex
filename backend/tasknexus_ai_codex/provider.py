@@ -39,6 +39,7 @@ _METADATA: dict[str, Any] = {
     "display_name": DISPLAY_NAME,
     "icon": "icon-[ri--openai-line]",
     "default_executable": DEFAULT_EXECUTABLE,
+    "default_runner": "vpn",
     "supports_native_session": True,
     "supports_model_override": True,
     "supports_dynamic_mcp": True,
@@ -170,9 +171,15 @@ class CodexProvider:
             "Authorization": f"Bearer {api_key}",
         }
         timeout = float(request.get("timeout_seconds") or 15)
+        proxy_url = str(request.get("proxy_url") or "").strip()
         http_request = urllib.request.Request(url, headers=headers, method="GET")
+        open_request = (
+            urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})).open
+            if proxy_url
+            else urllib.request.urlopen
+        )
         try:
-            with urllib.request.urlopen(http_request, timeout=timeout) as response:
+            with open_request(http_request, timeout=timeout) as response:
                 payload = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             raise RuntimeError(f"拉取 Codex 模型列表失败（HTTP {exc.code}）。") from exc
