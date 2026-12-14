@@ -87,6 +87,15 @@ class MetadataTests(unittest.TestCase):
     def test_version_command(self):
         self.assertEqual(CodexProvider().build_version_command("codex"), ["codex", "--version"])
 
+    def test_option_scope_and_presets(self):
+        provider = CodexProvider()
+        metadata = provider.get_metadata()
+        self.assertEqual({f["key"]: f["scope"] for f in metadata["option_fields"]}, {"sandbox": "runtime", "full_auto": "runtime"})
+        self.assertEqual(metadata["supported_presets"], {"execution_mode": ["read_only", "workspace_edit", "auto"]})
+        self.assertEqual(provider.resolve_presets({"execution_mode": "read_only"}), {"sandbox": "read-only", "full_auto": False})
+        self.assertEqual(provider.resolve_presets({"execution_mode": "workspace_edit"}), {"sandbox": "workspace-write", "full_auto": False})
+        self.assertEqual(provider.resolve_presets({"execution_mode": "auto"}), {"full_auto": True})
+
 
 class BuildCommandTests(unittest.TestCase):
     def test_first_turn(self):
