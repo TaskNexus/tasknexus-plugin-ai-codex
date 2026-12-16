@@ -354,6 +354,20 @@ class ListModelsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             CodexProvider().list_models({"env": {}})
 
+    def test_build_list_models_http_request_and_parse_response(self):
+        provider = CodexProvider()
+        spec = provider.build_list_models_http_request({
+            "OPENAI_API_KEY": "sk-openai",
+            "OPENAI_BASE_URL": "https://openai-proxy.example.com",
+        })
+        self.assertEqual(spec["url"], "https://openai-proxy.example.com/v1/models")
+        self.assertEqual(spec["headers"]["Authorization"], "Bearer sk-openai")
+        models = provider.parse_models_http_response(
+            json.dumps({"data": [{"id": "gpt-5.3-codex"}, {"id": "gpt-5.2-codex"}]})
+        )
+        self.assertEqual(models, ["gpt-5.3-codex", "gpt-5.2-codex"])
+        self.assertEqual(provider.parse_models_http_response("not-json"), [])
+
 
 class AuthTests(unittest.TestCase):
     def test_auth_commands_and_parsers(self):

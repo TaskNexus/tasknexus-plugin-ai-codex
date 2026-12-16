@@ -247,32 +247,26 @@ class CodexProvider:
     def build_auth_logout_command(self, executable: str) -> list[str]:
         return [str(executable or DEFAULT_EXECUTABLE), "logout"]
 
-    def list_models(self, request: dict) -> list[str]:
-        env = request.get("env") if isinstance(request.get("env"), dict) else {}
+    def build_list_models_http_request(self, env: dict[str, str]) -> dict[str, Any]:
         api_key = str(env.get("OPENAI_API_KEY") or env.get("CODEX_API_KEY") or "").strip()
         if not api_key:
             raise ValueError("未配置 OPENAI_API_KEY 或 CODEX_API_KEY，无法从 OpenAI 接口拉取模型列表。")
         base_url = str(env.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").strip().rstrip("/")
         url = f"{base_url}/models" if base_url.endswith("/v1") else f"{base_url}/v1/models"
-        headers = {
-            "Accept": "application/json",
-            "Authorization": f"Bearer {api_key}",
+        return {
+            "url": url,
+            "headers": {
+                "Accept": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            "timeout_seconds": 15,
         }
-        timeout = float(request.get("timeout_seconds") or 15)
-        proxy_url = str(request.get("proxy_url") or "").strip()
-        http_request = urllib.request.Request(url, headers=headers, method="GET")
-        open_request = (
-            urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})).open
-            if proxy_url
-            else urllib.request.urlopen
-        )
+
+    def parse_models_http_response(self, body: str) -> list[str]:
         try:
-            with open_request(http_request, timeout=timeout) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            raise RuntimeError(f"拉取 Codex 模型列表失败（HTTP {exc.code}）。") from exc
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-            raise RuntimeError(f"拉取 Codex 模型列表失败：{exc}") from exc
+            payload = json.loads(body)
+        except ValueError:
+            return []
         items = payload.get("data") if isinstance(payload, dict) else payload
         if not isinstance(items, list):
             return []
@@ -283,6 +277,26 @@ class CodexProvider:
             elif isinstance(item, str) and item.strip():
                 models.append(item.strip())
         return list(dict.fromkeys(models))
+
+    def list_models(self, request: dict) -> list[str]:
+        env = request.get("env") if isinstance(request.get("env"), dict) else {}
+        spec = self.build_list_models_http_request(env)
+        timeout = float(request.get("timeout_seconds") or spec["timeout_seconds"])
+        proxy_url = str(request.get("proxy_url") or "").strip()
+        http_request = urllib.request.Request(spec["url"], headers=spec["headers"], method="GET")
+        open_request = (
+            urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})).open
+            if proxy_url
+            else urllib.request.urlopen
+        )
+        try:
+            with open_request(http_request, timeout=timeout) as response:
+                body = response.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"拉取 Codex 模型列表失败（HTTP {exc.code}）。") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise RuntimeError(f"拉取 Codex 模型列表失败：{exc}") from exc
+        return self.parse_models_http_response(body)
 
     def build_command(self, request: dict) -> dict:
         prompt = str(request.get("prompt") or "")
