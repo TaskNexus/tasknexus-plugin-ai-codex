@@ -374,5 +374,79 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(status["auth_method"], "browser_oauth")
 
 
+class ModuleProviderTests(unittest.TestCase):
+    def test_set_module_version_and_after_save(self):
+        import importlib
+        import sys
+        import types
+        from unittest import mock
+
+        stored = {}
+
+        class FakeRecord:
+            def __init__(self, config):
+                self.config = config
+
+        class FakeManager:
+            def filter(self, plugin_id):
+                record = FakeRecord(dict(stored[plugin_id])) if plugin_id in stored else None
+                return mock.Mock(first=lambda: record)
+
+            def update_or_create(self, plugin_id, defaults):
+                stored[plugin_id] = dict(defaults["config"])
+                return FakeRecord(dict(stored[plugin_id])), True
+
+        fake_models = types.ModuleType("plugin_system.models")
+        fake_models.PluginGlobalConfig = types.SimpleNamespace(objects=FakeManager())
+        fake_modules = mock.Mock()
+        fake_modules.list_agents.return_value = [
+            {"id": 1, "status": "ONLINE", "features": ["ai"]},
+            {"id": 2, "status": "OFFLINE", "features": ["ai"]},
+        ]
+        fake_services = types.ModuleType("plugin_system.sdk.services")
+        fake_services.get_service = lambda name: fake_modules if name == "client_agent.modules" else None
+
+        patches = {
+            "plugin_system.models": fake_models,
+            "plugin_system.sdk.services": fake_services,
+        }
+        stubbed_base = "plugin_system.base" not in sys.modules
+        if stubbed_base:
+            class FakeHandler:
+                def normalize_config(self, value):
+                    return dict(value)
+
+            fake_base = types.ModuleType("plugin_system.base")
+            fake_base.PluginGlobalConfigHandler = FakeHandler
+            fake_base.TaskNexusPlugin = object
+            patches["plugin_system"] = types.ModuleType("plugin_system")
+            patches["plugin_system.base"] = fake_base
+            patches["plugin_system.sdk"] = types.ModuleType("plugin_system.sdk")
+
+        module_name = f"{__package__}.plugin"
+        try:
+            with mock.patch.dict(sys.modules, patches):
+                plugin_module = importlib.import_module(module_name)
+                provider = plugin_module.CodexModuleProvider()
+                self.assertEqual(provider.set_module_version(plugin_module.MODULE_ID, "1.2.3"), "1.2.3")
+                self.assertEqual(stored[plugin_module.PLUGIN_ID], {"cli_version": "1.2.3"})
+                self.assertEqual(plugin_module.load_cli_version(), "1.2.3")
+                fake_modules.list_agents.assert_called_once_with(feature="ai")
+                fake_modules.trigger_sync.assert_called_once_with(1)
+
+                fake_modules.trigger_sync.reset_mock()
+                self.assertEqual(provider.set_module_version(plugin_module.MODULE_ID, ""), "")
+                self.assertEqual(stored[plugin_module.PLUGIN_ID], {"cli_version": ""})
+                fake_modules.trigger_sync.assert_called_once_with(1)
+
+                with self.assertRaises(ValueError):
+                    provider.set_module_version("ai.unknown", "1.2.3")
+                with self.assertRaises(ValueError):
+                    provider.set_module_version(plugin_module.MODULE_ID, "bad version!")
+        finally:
+            if stubbed_base:
+                sys.modules.pop(module_name, None)
+
+
 if __name__ == "__main__":
     unittest.main()
